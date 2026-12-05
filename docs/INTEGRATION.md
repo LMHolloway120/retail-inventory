@@ -62,7 +62,8 @@ as of Dec 3, 2026 (Lauryn's Modules 1 & 2 + Module 6 runbook).
 - Deployment: `docs/EC2_DEPLOYMENT.md` (EC2, LAMP, port 8080). The live
   instance is the shared integration target — keep `main` deployable.
 - S3: private bucket + IAM role, scoped to the `products/` prefix. Upload
-  helper coming in Module 6; display images through presigned URLs only.
+  helper: `src/s3.php` (dependency-free SigV4 client, no AWS SDK, no keys in
+  the repo); display images through presigned URLs only.
 - Tests: `tests/TEST_PLAN.md` must be run against the live instance and the
   actual outcomes recorded — a row is not "passed" until it was run.
 
