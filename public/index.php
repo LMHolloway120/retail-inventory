@@ -1,5 +1,6 @@
 <?php
 require __DIR__.'/../src/bootstrap.php';
+require __DIR__.'/../src/sales.php';
 $page=$_GET['page']??'catalog';
 $error=''; $u=user();
 if ($_SERVER['REQUEST_METHOD']==='POST') {
@@ -16,6 +17,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         }
         $u=require_user();
         if ($action==='logout') { $_SESSION=[]; session_destroy(); redirect('login'); }
+        if ($action==='checkout') {
+            $key=is_string($_POST['request_key']??null) ? $_POST['request_key'] : '';
+            if (!isset($_SESSION['checkout_keys'][$key])) throw new InvalidArgumentException('Reload checkout before submitting.');
+            $saleId=complete_sale(db(),(int)$u['id'],cart_quantities($_POST['quantities']??null),$key);
+            $_SESSION['flash']='Sale #'.$saleId.' recorded. Inventory and reports updated.';
+            redirect('sales&sale='.$saleId);
+        }
         if ($action==='product') {
             require_admin($u);
             $id=filter_var($_POST['id']??0,FILTER_VALIDATE_INT);
@@ -50,11 +58,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 }
 if (!$u) $page='login';
 if ($page==='users' && $u) require_admin($u);
+if ($page==='reports' && $u) require_admin($u);
 $flash=$_SESSION['flash']??''; unset($_SESSION['flash']);
 function hidden(string $action): void { echo '<input type="hidden" name="csrf" value="'.e(csrf()).'"><input type="hidden" name="action" value="'.e($action).'">'; }
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stockroom | Inventory</title><link rel="stylesheet" href="/style.css"></head><body>
-<header><strong>Stockroom <small> / retail inventory</small></strong><?php if($u): ?><nav><a href="/">Catalog</a><a href="/?page=history">Stock history</a><?php if($u['role']==='admin'): ?><a href="/?page=users">Users</a><?php endif; ?><form method="post"><?php hidden('logout'); ?><button class="secondary">Sign out</button></form></nav><?php endif; ?></header>
+<header><strong>Stockroom <small> / retail inventory</small></strong><?php if($u): ?><nav><a href="/">Catalog</a><a href="/?page=checkout">Checkout</a><a href="/?page=sales">Sales</a><a href="/?page=history">Stock history</a><?php if($u['role']==='admin'): ?><a href="/?page=reports">Reports</a><a href="/?page=users">Users</a><?php endif; ?><form method="post"><?php hidden('logout'); ?><button class="secondary">Sign out</button></form></nav><?php endif; ?></header>
 <main><?php if($error): ?><p class="error" role="alert"><?=e($error)?></p><?php endif; ?><?php if($flash): ?><p class="success" role="status"><?=e($flash)?></p><?php endif; ?>
 <?php if($page==='login'): ?>
 <section class="panel login"><p class="eyebrow">SECURE WORKSPACE</p><h1>Welcome back.</h1><p>Sign in to manage your store inventory.</p><form method="post"><?php hidden('login'); ?><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form></section>
@@ -63,6 +72,8 @@ function hidden(string $action): void { echo '<input type="hidden" name="csrf" v
 <section class="panel"><h2>Accounts</h2><table><tr><th>Email</th><th>Role</th><th>Active</th></tr><?php foreach(db()->query('SELECT email,role,active FROM users ORDER BY email') as $r): ?><tr><td><?=e($r['email'])?></td><td><?=e($r['role'])?></td><td><?=$r['active']?'Yes':'No'?></td></tr><?php endforeach; ?></table></section>
 <?php elseif($page==='history'): ?>
 <h1>Stock movement history</h1><section class="panel scroll"><table><tr><th>Date</th><th>SKU</th><th>Change</th><th>Reason</th><th>User</th></tr><?php foreach(db()->query('SELECT m.*,p.sku,u.email FROM stock_movements m JOIN products p ON p.id=m.product_id JOIN users u ON u.id=m.user_id ORDER BY m.id DESC LIMIT 200') as $r): ?><tr><td><?=e($r['created_at'])?></td><td><?=e($r['sku'])?></td><td><?=e($r['delta'])?></td><td><?=e($r['reason'])?></td><td><?=e($r['email'])?></td></tr><?php endforeach; ?></table></section>
+<?php elseif(in_array($page,['checkout','sales','reports'],true)): ?>
+<?php require __DIR__.'/../src/sales_views.php'; ?>
 <?php else:
 $search=trim($_GET['q']??''); $q=db()->prepare('SELECT * FROM products WHERE active=1 AND (name LIKE ? OR sku LIKE ? OR category LIKE ?) ORDER BY name'); $term='%'.$search.'%'; $q->execute([$term,$term,$term]); $rows=$q->fetchAll();
 $stats=db()->query('SELECT COUNT(*) AS total,COALESCE(SUM(quantity),0) AS units,COALESCE(SUM(quantity<=reorder_level),0) AS low FROM products WHERE active=1')->fetch();
