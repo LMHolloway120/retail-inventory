@@ -1,5 +1,6 @@
 <?php
 require __DIR__.'/../src/bootstrap.php';
+require __DIR__.'/../src/s3.php';
 $page=$_GET['page']??'catalog';
 $error=''; $u=user();
 if ($_SERVER['REQUEST_METHOD']==='POST') {
@@ -22,8 +23,24 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
             $sku=trim($_POST['sku']??''); $name=trim($_POST['name']??''); $category=trim($_POST['category']??'');
             $price=$_POST['price']??''; $reorder=filter_var($_POST['reorder']??'',FILTER_VALIDATE_INT);
             if ($id===false || $id<0 || !preg_match('/^[A-Za-z0-9_-]{1,64}$/D',$sku) || !$name || strlen($name)>150 || !$category || strlen($category)>100 || !preg_match('/^\d{1,8}(\.\d{1,2})?$/D',$price) || $reorder===false || $reorder<0) throw new InvalidArgumentException('Check all product fields.');
-            if ($id) db()->prepare('UPDATE products SET sku=?,name=?,category=?,price=?,reorder_level=? WHERE id=? AND active=1')->execute([$sku,$name,$category,$price,$reorder,$id]);
-            else db()->prepare('INSERT INTO products(sku,name,category,price,reorder_level) VALUES(?,?,?,?,?)')->execute([$sku,$name,$category,$price,$reorder]);
+            $file=$_FILES['image']??null;
+            $hasImage=is_array($file) && ($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
+            $ext=null;
+            if ($hasImage) $ext=s3_validate_upload($file);
+            if ($id) { db()->prepare('UPDATE products SET sku=?,name=?,category=?,price=?,reorder_level=? WHERE id=? AND active=1')->execute([$sku,$name,$category,$price,$reorder,$id]); $productId=$id; }
+            else { db()->prepare('INSERT INTO products(sku,name,category,price,reorder_level) VALUES(?,?,?,?,?)')->execute([$sku,$name,$category,$price,$reorder]); $productId=(int)db()->lastInsertId(); }
+            if ($hasImage) {
+                try {
+                    $key=s3_image_key($productId,$ext);
+                    $mime=['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp','gif'=>'image/gif'][$ext];
+                    s3_put_object($key,$file['tmp_name'],$mime);
+                    db()->prepare('UPDATE products SET image_key=? WHERE id=?')->execute([$key,$productId]);
+                } catch (RuntimeException $ex) {
+                    error_log($ex->getMessage());
+                    $_SESSION['flash']='Product saved, but the image could not be uploaded. Check the S3 setup and try again.';
+                    redirect();
+                }
+            }
             $_SESSION['flash']='Product saved.'; redirect();
         }
         if ($action==='archive') {
@@ -70,6 +87,6 @@ $edit=null; if($u['role']==='admin' && isset($_GET['edit'])) { $q=db()->prepare(
 ?>
 <p class="eyebrow">INVENTORY / <?=e(strtoupper($u['role']))?></p><h1>Product catalog</h1><p>Signed in as <?=e($u['email'])?></p>
 <div class="stats"><div>Active products<strong><?=e($stats['total'])?></strong></div><div>Units in stock<strong><?=e($stats['units'])?></strong></div><div>Low stock<strong><?=e($stats['low'])?></strong></div></div>
-<?php if($u['role']==='admin'): ?><section class="panel"><h2><?=$edit?'Edit product':'Add product'?></h2><form method="post" class="fields"><?php hidden('product'); ?><input type="hidden" name="id" value="<?=e($edit['id']??0)?>"><label>SKU<input name="sku" required maxlength="64" value="<?=e($edit['sku']??'')?>"></label><label>Name<input name="name" required maxlength="150" value="<?=e($edit['name']??'')?>"></label><label>Category<input name="category" required maxlength="100" value="<?=e($edit['category']??'')?>"></label><label>Price ($)<input name="price" type="number" min="0" step=".01" required value="<?=e($edit['price']??'')?>"></label><label>Reorder level<input type="number" name="reorder" min="0" required value="<?=e($edit['reorder_level']??5)?>"></label><button>Save product</button></form></section><?php endif; ?>
-<section class="panel"><form method="get" class="search"><input name="q" placeholder="Search SKU, name, category" value="<?=e($search)?>"><button>Search</button></form><div class="scroll"><table><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Adjust stock</th><th>Actions</th></tr><?php foreach($rows as $r): ?><tr><td><strong><?=e($r['name'])?></strong><small><?=e($r['sku'])?></small></td><td><?=e($r['category'])?></td><td>$<?=e($r['price'])?></td><td><?=e($r['quantity'])?> <?php if($r['quantity']<=$r['reorder_level']): ?><span class="badge">Low</span><?php endif; ?></td><td><form method="post" class="stock"><?php hidden('stock'); ?><input type="hidden" name="id" value="<?=e($r['id'])?>"><input aria-label="Change in units" type="number" name="delta" placeholder="+ / −" required><input aria-label="Reason" name="reason" placeholder="Reason" required maxlength="200"><button>Apply</button></form></td><td><?php if($u['role']==='admin'): ?><a href="/?edit=<?=e($r['id'])?>">Edit</a><?php if(!$r['quantity']): ?><form method="post"><?php hidden('archive'); ?><input type="hidden" name="id" value="<?=e($r['id'])?>"><button class="secondary">Archive</button></form><?php endif; ?><?php endif; ?></td></tr><?php endforeach; ?><?php if(!$rows): ?><tr><td colspan="6">No matching products.</td></tr><?php endif; ?></table></div></section>
+<?php if($u['role']==='admin'): ?><section class="panel"><h2><?=$edit?'Edit product':'Add product'?></h2><form method="post" enctype="multipart/form-data" class="fields"><?php hidden('product'); ?><input type="hidden" name="id" value="<?=e($edit['id']??0)?>"><label>SKU<input name="sku" required maxlength="64" value="<?=e($edit['sku']??'')?>"></label><label>Name<input name="name" required maxlength="150" value="<?=e($edit['name']??'')?>"></label><label>Category<input name="category" required maxlength="100" value="<?=e($edit['category']??'')?>"></label><label>Price ($)<input name="price" type="number" min="0" step=".01" required value="<?=e($edit['price']??'')?>"></label><label>Reorder level<input type="number" name="reorder" min="0" required value="<?=e($edit['reorder_level']??5)?>"></label><label>Product image<input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label><?php if(!empty($edit['image_key'])): ?><p>Current image: <?php try { ?><img src="<?=e(s3_presigned_url($edit['image_key'],3600))?>" alt="" width="120" loading="lazy"><?php } catch (Throwable $ex) { error_log($ex->getMessage()); echo 'Image unavailable'; } ?></p><?php endif; ?><button>Save product</button></form></section><?php endif; ?>
+<section class="panel"><form method="get" class="search"><input name="q" placeholder="Search SKU, name, category" value="<?=e($search)?>"><button>Search</button></form><div class="scroll"><table><tr><th>Product</th><th>Image</th><th>Category</th><th>Price</th><th>Stock</th><th>Adjust stock</th><th>Actions</th></tr><?php foreach($rows as $r): ?><tr><td><strong><?=e($r['name'])?></strong><small><?=e($r['sku'])?></small></td><td><?php if(!empty($r['image_key'])): ?><?php try { ?><img src="<?=e(s3_presigned_url($r['image_key'],3600))?>" alt="" width="64" loading="lazy"><?php } catch (Throwable $ex) { error_log($ex->getMessage()); echo 'Unavailable'; } ?><?php endif; ?></td><td><?=e($r['category'])?></td><td>$<?=e($r['price'])?></td><td><?=e($r['quantity'])?> <?php if($r['quantity']<=$r['reorder_level']): ?><span class="badge">Low</span><?php endif; ?></td><td><form method="post" class="stock"><?php hidden('stock'); ?><input type="hidden" name="id" value="<?=e($r['id'])?>"><input aria-label="Change in units" type="number" name="delta" placeholder="+ / −" required><input aria-label="Reason" name="reason" placeholder="Reason" required maxlength="200"><button>Apply</button></form></td><td><?php if($u['role']==='admin'): ?><a href="/?edit=<?=e($r['id'])?>">Edit</a><?php if(!$r['quantity']): ?><form method="post"><?php hidden('archive'); ?><input type="hidden" name="id" value="<?=e($r['id'])?>"><button class="secondary">Archive</button></form><?php endif; ?><?php endif; ?></td></tr><?php endforeach; ?><?php if(!$rows): ?><tr><td colspan="7">No matching products.</td></tr><?php endif; ?></table></div></section>
 <?php endif; ?></main></body></html>
