@@ -25,10 +25,15 @@ function s3_config(): array
 
 function s3_credentials(): array
 {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
     $key = getenv('AWS_ACCESS_KEY_ID') ?: '';
     $secret = getenv('AWS_SECRET_ACCESS_KEY') ?: '';
     if ($key !== '' && $secret !== '') {
-        return ['key' => $key, 'secret' => $secret, 'token' => getenv('AWS_SESSION_TOKEN') ?: ''];
+        $cached = ['key' => $key, 'secret' => $secret, 'token' => getenv('AWS_SESSION_TOKEN') ?: ''];
+        return $cached;
     }
     // EC2 instance role via the link-local metadata service. Short timeouts
     // so local development does not hang when the endpoint is unreachable.
@@ -45,7 +50,8 @@ function s3_credentials(): array
     if (!is_array($creds) || empty($creds['AccessKeyId']) || empty($creds['SecretAccessKey'])) {
         throw new RuntimeException('Instance role credentials are incomplete.');
     }
-    return ['key' => $creds['AccessKeyId'], 'secret' => $creds['SecretAccessKey'], 'token' => $creds['Token'] ?? ''];
+    $cached = ['key' => $creds['AccessKeyId'], 'secret' => $creds['SecretAccessKey'], 'token' => $creds['Token'] ?? ''];
+    return $cached;
 }
 
 function s3_http_get(string $url, int $timeoutSeconds): ?string
