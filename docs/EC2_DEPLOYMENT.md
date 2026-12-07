@@ -123,6 +123,30 @@ appears in Stock history. Record the actual outcome of each row in
 
 - TLS/HTTPS (needs a domain name and a certificate; the demo runs on plain
   HTTP on port 8080).
-- S3 image upload (separate Module 6 step: bucket + IAM role, no keys in
-  the repo).
 - Backups and monitoring (see `docs/DEPLOYMENT.md`).
+
+## 9. S3 image upload (done 2026-12-07)
+
+- Bucket `cs506-retail-inventory-images` (private, Block Public Access ON,
+  versioning off), region us-east-1.
+- IAM role `CS506-EC2-S3-RetailInventory` (trusted entity EC2, scoped inline
+  policy: Put/Get/Delete on `products/*`, ListBucket on the bucket only),
+  attached to this instance. No keys in the repo; the app reads credentials
+  from the instance metadata service.
+- The instance requires IMDSv2 (plain metadata GETs return 401), so
+  `src/s3.php` fetches a session token first (see `s3_imds_token()`).
+- The app needs the PHP cURL extension — it was missing on this server and
+  the first upload test failed with HTTP 500 (`Call to undefined function
+  curl_init()`). Install it if it is absent:
+  `sudo apt install -y php-curl && sudo systemctl restart apache2`
+- Configure the bucket in the virtual host (added 2026-12-07):
+
+```sh
+sudo sed -i '/SetEnv DB_PASSWORD/a\    SetEnv S3_BUCKET "cs506-retail-inventory-images"\n    SetEnv S3_REGION "us-east-1"' /etc/apache2/sites-available/retail-inventory.conf
+sudo apache2ctl configtest
+sudo systemctl restart apache2
+```
+
+- Verified end to end 2026-12-07: product S3-01 with a test PNG saved
+  ("Product saved."), thumbnail displays in the catalog and on the edit
+  page via a presigned URL. See `tests/TEST_PLAN.md` row S03.
