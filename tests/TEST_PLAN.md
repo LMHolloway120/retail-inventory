@@ -1,20 +1,20 @@
 # Acceptance test worksheet
-Record actual outcome, pass/fail and screenshot reference after running locally or on EC2. Status below is pending, not a claimed result.
+Record actual outcome, pass/fail and screenshot reference after running locally or on EC2. Results below were recorded after live runs on 2026-12-06 and 2026-12-07; unrun rows stay Pending, not a claimed result.
 
 | ID | Steps | Expected outcome | Status |
 |---|---|---|---|
-| A01 | Visit catalog signed out | Login page | Pending |
-| A02 | Valid admin login | Catalog opens | Pending |
-| A03 | Wrong password | Generic error | Pending |
+| A01 | Visit catalog signed out | Login page | Pass — verified 2026-12-07: signed-out GET / returns the login page |
+| A02 | Valid admin login | Catalog opens | Pass — verified live 2026-12-06: admin login works, catalog opens |
+| A03 | Wrong password | Generic error | Pass — verified 2026-12-07: wrong password returns generic "Invalid email or password." (no hint whether email or password was wrong) |
 | A04 | Staff opens /?page=users | HTTP 403 | Pending |
 | A05 | Staff attempts product POST with valid CSRF | HTTP 403 | Pending |
 | A06 | Submit without CSRF | HTTP 403 | Pending |
-| A07 | Logout then visit catalog | Login required | Pending |
-| P01 | Admin adds SKU DEMO-01 | Product appears at zero stock | Pending |
-| P02 | Add same SKU again | Duplicate rejected | Pending |
+| A07 | Logout then visit catalog | Login required | Pending — cloud browser route to the app blocked 2026-12-07 ("No uri specified"); run from a working route |
+| P01 | Admin adds SKU DEMO-01 | Product appears at zero stock | Pass with variant — added SKU "1" / "demo" 2026-12-06, product listed |
+| P02 | Add same SKU again | Duplicate rejected | Pending — cloud browser route to the app blocked 2026-12-07 ("No uri specified"); run from a working route |
 | P03 | Edit price, name, category | Changes persist | Pending |
-| P04 | Search SKU | Matching product displayed | Pending |
-| P05 | Add 20 units, reason delivery | Stock 20, movement +20 | Pending |
+| P04 | Search SKU | Matching product displayed | Pending — cloud browser route to the app blocked 2026-12-07 ("No uri specified"); run from a working route |
+| P05 | Add 20 units, reason delivery | Stock 20, movement +20 | Pass with variant — added +24, reason "asd", stock 24, movement in history 2026-12-06 17:39:52 |
 | P06 | Remove 18 units | Stock 2, low-stock badge | Pending |
 | P07 | Remove 3 units | Rejected; stock still 2 | Pending |
 | P08 | Two simultaneous withdrawals of 2 | Exactly one succeeds | Pending |
