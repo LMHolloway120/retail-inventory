@@ -6,7 +6,7 @@ Record actual outcome, pass/fail and screenshot reference after running locally 
 | A01 | Visit catalog signed out | Login page | Pass — verified 2026-12-07: signed-out GET / returns the login page |
 | A02 | Valid admin login | Catalog opens | Pass — verified live 2026-12-06: admin login works, catalog opens; re-confirmed 2026-12-07 in the user's Chrome: catalog shows 1 active product, 24 units in stock, 0 low stock |
 | A03 | Wrong password | Generic error | Pass — verified 2026-12-07: wrong password returns generic "Invalid email or password." (no hint whether email or password was wrong) |
-| A04 | Staff opens /?page=users | HTTP 403 | Pending — blocked 2026-12-07: staff sign-in needs the staff password typed directly (auto-fill cannot fill this login form); staff user staff@test.local exists |
+| A04 | Staff opens /?page=users | HTTP 403 | Pass — verified 2026-12-07: as staff2@test.local, /?page=users showed only "Administrator access required" (access-denied page, no Users content), and the Users link is hidden from staff navigation |
 | A05 | Staff attempts product POST with valid CSRF | HTTP 403 | Pending — same blocker as A04; also needs the browser console, which would not open in the extension browser |
 | A06 | Submit without CSRF | HTTP 403 | Inconclusive — 2026-12-07: DevTools console would not open in the extension browser, so no POST without CSRF could be sent; nothing was tested |
 | A07 | Logout then visit catalog | Login required | Pass — verified 2026-12-07: after Sign out, ?page=catalog shows the login form ("Welcome back.") |
