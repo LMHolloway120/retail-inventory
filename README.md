@@ -1,5 +1,11 @@
 # Stockroom — Cloud Retail Inventory
-CS506 group final project | Modules 1 & 2 | Lauryn Holloway
+CS506 group final project 
+| Modules 1 & 2 | Lauryn Holloway
+| Modules 3 |Tanvir Ahmed
+| Modules 4 & 5 |Christine Stefanski 
+|Modules 6 |Andrew Adamchyk
+
+
 
 A PHP/MySQL application for a small retailer. This repository implements authentication, user roles, product catalog and stock tracking. Supplier orders, checkout, reports and S3 image upload are integration points for teammates, not completed features.
 
