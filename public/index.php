@@ -128,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 
         // Module 3: Supplier management
 
-        if ($action==='create_supplier') {
+        if ($action==='create_supplier' || $action==='update_supplier') {
             require_admin($u);
 
             $name=trim($_POST['name']??'');
@@ -147,12 +147,59 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 throw new InvalidArgumentException('Enter a valid supplier email.');
             }
 
-            db()->prepare(
-                'INSERT INTO suppliers(name,email,phone,address)
-                 VALUES(?,?,?,?)'
-            )->execute([$name,$email,$phone,$address]);
+            if ($action==='update_supplier') {
+                $id=filter_var($_POST['id']??0,FILTER_VALIDATE_INT);
 
-            $_SESSION['flash']='Supplier added successfully.';
+                if ($id===false || $id<=0) {
+                    throw new InvalidArgumentException('Invalid supplier ID.');
+                }
+
+                $q=db()->prepare(
+                    'SELECT id FROM suppliers WHERE id=? AND active=1'
+                );
+                $q->execute([$id]);
+
+                if (!$q->fetch()) {
+                    throw new InvalidArgumentException('Supplier not found.');
+                }
+
+                db()->prepare(
+                    'UPDATE suppliers SET name=?,email=?,phone=?,address=?
+                     WHERE id=? AND active=1'
+                )->execute([$name,$email,$phone,$address,$id]);
+
+                $_SESSION['flash']='Supplier updated successfully.';
+            } else {
+                db()->prepare(
+                    'INSERT INTO suppliers(name,email,phone,address)
+                     VALUES(?,?,?,?)'
+                )->execute([$name,$email,$phone,$address]);
+
+                $_SESSION['flash']='Supplier added successfully.';
+            }
+
+            redirect('suppliers');
+        }
+
+        if ($action==='archive_supplier') {
+            require_admin($u);
+
+            $id=filter_var($_POST['id']??0,FILTER_VALIDATE_INT);
+
+            if ($id===false || $id<=0) {
+                throw new InvalidArgumentException('Invalid supplier ID.');
+            }
+
+            $q=db()->prepare(
+                'UPDATE suppliers SET active=0 WHERE id=? AND active=1'
+            );
+            $q->execute([$id]);
+
+            if (!$q->rowCount()) {
+                throw new InvalidArgumentException('Active supplier not found.');
+            }
+
+            $_SESSION['flash']='Supplier archived successfully.';
             redirect('suppliers');
         }
 
@@ -200,7 +247,7 @@ function hidden(string $action): void {
         <a href="/">Catalog</a>
         <a href="/?page=history">Stock history</a>
         <a href="/?page=suppliers">Suppliers</a>
-
+        <a href="/purchase_orders.php">Purchase orders</a>
         <?php if($u['role']==='admin'): ?>
             <a href="/?page=users">Users</a>
         <?php endif; ?>
@@ -338,29 +385,53 @@ function hidden(string $action): void {
 
 <?php if($u['role']==='admin'): ?>
 
+<?php
+$supplierEdit=null;
+
+if(isset($_GET['edit_supplier'])) {
+    $q=db()->prepare(
+        'SELECT * FROM suppliers WHERE id=? AND active=1'
+    );
+    $q->execute([(int)$_GET['edit_supplier']]);
+    $supplierEdit=$q->fetch();
+}
+?>
+
 <section class="panel">
-    <h2>Add supplier</h2>
+    <h2><?=$supplierEdit?'Edit supplier':'Add supplier'?></h2>
 
     <form method="post" class="fields">
-        <?php hidden('create_supplier'); ?>
+
+        <?php hidden($supplierEdit?'update_supplier':'create_supplier'); ?>
+
+        <input type="hidden" name="id" value="<?=e($supplierEdit['id']??0)?>">
 
         <label>Supplier name
-            <input name="name" required maxlength="150">
+            <input name="name" required maxlength="150"
+                   value="<?=e($supplierEdit['name']??'')?>">
         </label>
 
         <label>Email
-            <input type="email" name="email" maxlength="254">
+            <input type="email" name="email" maxlength="254"
+                   value="<?=e($supplierEdit['email']??'')?>">
         </label>
 
         <label>Phone
-            <input name="phone" maxlength="30">
+            <input name="phone" maxlength="30"
+                   value="<?=e($supplierEdit['phone']??'')?>">
         </label>
 
         <label>Address
-            <input name="address" maxlength="255">
+            <input name="address" maxlength="255"
+                   value="<?=e($supplierEdit['address']??'')?>">
         </label>
 
         <button>Save supplier</button>
+
+        <?php if($supplierEdit): ?>
+            <a href="/?page=suppliers">Cancel</a>
+        <?php endif; ?>
+
     </form>
 </section>
 
@@ -376,6 +447,10 @@ function hidden(string $action): void {
                 <th>Email</th>
                 <th>Phone</th>
                 <th>Address</th>
+
+                <?php if($u['role']==='admin'): ?>
+                    <th>Actions</th>
+                <?php endif; ?>
             </tr>
 
             <?php
@@ -390,14 +465,38 @@ function hidden(string $action): void {
                 <td><?=e($r['email']??'')?></td>
                 <td><?=e($r['phone']??'')?></td>
                 <td><?=e($r['address']??'')?></td>
+
+                <?php if($u['role']==='admin'): ?>
+
+                <td>
+                    <a href="/?page=suppliers&amp;edit_supplier=<?=e($r['id'])?>">
+                        Edit
+                    </a>
+
+                    <form method="post"
+                          onsubmit="return confirm('Archive this supplier?');">
+
+                        <?php hidden('archive_supplier'); ?>
+
+                        <input type="hidden" name="id"
+                               value="<?=e($r['id'])?>">
+
+                        <button class="secondary">Archive</button>
+                    </form>
+                </td>
+
+                <?php endif; ?>
             </tr>
             <?php endforeach; ?>
 
             <?php if(!$suppliers): ?>
             <tr>
-                <td colspan="4">No suppliers found.</td>
+                <td colspan="<?=$u['role']==='admin'?5:4?>">
+                    No suppliers found.
+                </td>
             </tr>
             <?php endif; ?>
+
         </table>
     </div>
 </section>
@@ -538,9 +637,13 @@ if($u['role']==='admin' && isset($_GET['edit'])) {
 
                         <input type="hidden" name="id" value="<?=e($r['id'])?>">
 
-                        <input aria-label="Change in units" type="number" name="delta" placeholder="+ / −" required>
+                        <input aria-label="Change in units"
+                               type="number" name="delta"
+                               placeholder="+ / −" required>
 
-                        <input aria-label="Reason" name="reason" placeholder="Reason" required maxlength="200">
+                        <input aria-label="Reason"
+                               name="reason" placeholder="Reason"
+                               required maxlength="200">
 
                         <button>Apply</button>
                     </form>
@@ -556,7 +659,8 @@ if($u['role']==='admin' && isset($_GET['edit'])) {
                         <form method="post">
                             <?php hidden('archive'); ?>
 
-                            <input type="hidden" name="id" value="<?=e($r['id'])?>">
+                            <input type="hidden" name="id"
+                                   value="<?=e($r['id'])?>">
 
                             <button class="secondary">Archive</button>
                         </form>
