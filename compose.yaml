@@ -9,6 +9,7 @@ services:
     volumes:
       - dbdata:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/02-sales.sql:/docker-entrypoint-initdb.d/02-sales.sql:ro
     healthcheck:
       test: ["CMD-SHELL","mysqladmin ping -h localhost --silent"]
       interval: 5s
