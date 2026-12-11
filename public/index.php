@@ -1,5 +1,6 @@
 <?php
 require __DIR__.'/../src/bootstrap.php';
+require __DIR__.'/../src/sales.php';
 
 $page=$_GET['page']??'catalog';
 $error='';
@@ -34,6 +35,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
             redirect('login');
         }
 
+        if ($action==='checkout') {
+            $key=is_string($_POST['request_key']??null) ? $_POST['request_key'] : '';
+            if (!isset($_SESSION['checkout_keys'][$key])) throw new InvalidArgumentException('Reload checkout before submitting.');
+            $saleId=complete_sale(db(),(int)$u['id'],cart_quantities($_POST['quantities']??null),$key);
+            $_SESSION['flash']='Sale #'.$saleId.' recorded. Inventory and reports updated.';
+            redirect('sales&sale='.$saleId);
+        }
         if ($action==='product') {
             require_admin($u);
 
@@ -217,7 +225,7 @@ if (!$u) {
     $page='login';
 }
 
-if ($page==='users' && $u) {
+if (in_array($page,['users','reports'],true) && $u) {
     require_admin($u);
 }
 
@@ -245,10 +253,13 @@ function hidden(string $action): void {
     <?php if($u): ?>
     <nav>
         <a href="/">Catalog</a>
+        <a href="/?page=checkout">Checkout</a>
+        <a href="/?page=sales">Sales</a>
         <a href="/?page=history">Stock history</a>
         <a href="/?page=suppliers">Suppliers</a>
         <a href="/purchase_orders.php">Purchase orders</a>
         <?php if($u['role']==='admin'): ?>
+            <a href="/?page=reports">Reports</a>
             <a href="/?page=users">Users</a>
         <?php endif; ?>
 
@@ -501,6 +512,9 @@ if(isset($_GET['edit_supplier'])) {
     </div>
 </section>
 
+
+<?php elseif(in_array($page,['checkout','sales','reports'],true)): ?>
+<?php require __DIR__.'/../src/sales_views.php'; ?>
 
 <?php else:
 
