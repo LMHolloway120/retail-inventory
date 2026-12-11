@@ -25,19 +25,25 @@ function s3_config(): array
 
 function s3_credentials(): array
 {
+    static $cached = null;
+    if ($cached !== null) {
+        return $cached;
+    }
     $key = getenv('AWS_ACCESS_KEY_ID') ?: '';
     $secret = getenv('AWS_SECRET_ACCESS_KEY') ?: '';
     if ($key !== '' && $secret !== '') {
-        return ['key' => $key, 'secret' => $secret, 'token' => getenv('AWS_SESSION_TOKEN') ?: ''];
+        $cached = ['key' => $key, 'secret' => $secret, 'token' => getenv('AWS_SESSION_TOKEN') ?: ''];
+        return $cached;
     }
-    // EC2 instance role via the link-local metadata service. Short timeouts
-    // so local development does not hang when the endpoint is unreachable.
-    $base = 'http://169.254.169.254/latest/meta-data/iam/security-credentials/';
-    $role = s3_http_get($base, 1);
+    // EC2 instance role via the link-local metadata service. This instance
+    // requires IMDSv2 (plain GETs return 401), so fetch a session token
+    // first. Short timeouts so local development does not hang when the
+    // endpoint is unreachable.
+    $role = s3_imds_get('/latest/meta-data/iam/security-credentials/');
     if ($role === null || trim($role) === '') {
         throw new RuntimeException('No AWS credentials: set env vars or attach an IAM role.');
     }
-    $doc = s3_http_get($base . trim($role), 1);
+    $doc = s3_imds_get('/latest/meta-data/iam/security-credentials/' . trim($role));
     if ($doc === null) {
         throw new RuntimeException('Could not read instance role credentials.');
     }
@@ -45,7 +51,54 @@ function s3_credentials(): array
     if (!is_array($creds) || empty($creds['AccessKeyId']) || empty($creds['SecretAccessKey'])) {
         throw new RuntimeException('Instance role credentials are incomplete.');
     }
-    return ['key' => $creds['AccessKeyId'], 'secret' => $creds['SecretAccessKey'], 'token' => $creds['Token'] ?? ''];
+    $cached = ['key' => $creds['AccessKeyId'], 'secret' => $creds['SecretAccessKey'], 'token' => $creds['Token'] ?? ''];
+    return $cached;
+}
+
+// IMDSv2 session token for the metadata service. Returns null when the
+// token endpoint is unreachable (for example, local development).
+function s3_imds_token(): ?string
+{
+    static $token;
+    static $fetched = false;
+    if ($fetched) {
+        return $token;
+    }
+    $fetched = true;
+    $ch = curl_init('http://169.254.169.254/latest/api/token');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CUSTOMREQUEST => 'PUT',
+        CURLOPT_HTTPHEADER => ['X-aws-ec2-metadata-token-ttl-seconds: 21600'],
+        CURLOPT_CONNECTTIMEOUT => 1,
+        CURLOPT_TIMEOUT => 2,
+        CURLOPT_FAILONERROR => true,
+    ]);
+    $body = curl_exec($ch);
+    $ok = $body !== false && curl_getinfo($ch, CURLINFO_RESPONSE_CODE) === 200;
+    curl_close($ch);
+    $token = $ok ? (string) $body : null;
+    return $token;
+}
+
+// GET a metadata path, with the IMDSv2 token when one is available.
+// Without a token the request is a plain GET, so instances that still
+// allow IMDSv1 keep working.
+function s3_imds_get(string $path): ?string
+{
+    $token = s3_imds_token();
+    $ch = curl_init('http://169.254.169.254' . $path);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $token !== null ? ['X-aws-ec2-metadata-token: ' . $token] : [],
+        CURLOPT_CONNECTTIMEOUT => 1,
+        CURLOPT_TIMEOUT => 2,
+        CURLOPT_FAILONERROR => true,
+    ]);
+    $body = curl_exec($ch);
+    $ok = $body !== false && curl_getinfo($ch, CURLINFO_RESPONSE_CODE) === 200;
+    curl_close($ch);
+    return $ok ? (string) $body : null;
 }
 
 function s3_http_get(string $url, int $timeoutSeconds): ?string

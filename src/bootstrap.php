@@ -18,9 +18,19 @@ if (PHP_SAPI !== 'cli') {
     session_start();
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: default-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    header("Content-Security-Policy: default-src 'self'; img-src ".csp_image_sources()."; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
 }
 function e(mixed $v): string { return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+// Image sources for Content-Security-Policy: the app itself plus the private
+// S3 bucket host (product thumbnails are presigned S3 URLs). When S3 is not
+// configured, only 'self' is allowed.
+function csp_image_sources(): string {
+    $bucket=getenv('S3_BUCKET')?:'';
+    if ($bucket==='') return "'self'";
+    $region=getenv('S3_REGION')?:'us-east-1';
+    $host=$region==='us-east-1' ? $bucket.'.s3.amazonaws.com' : $bucket.'.s3.'.$region.'.amazonaws.com';
+    return "'self' https://".$host;
+}
 function csrf(): string { return $_SESSION['csrf'] ??= bin2hex(random_bytes(32)); }
 function verify_csrf(): void {
     if (!hash_equals(csrf(), (string)($_POST['csrf'] ?? ''))) { http_response_code(403); exit('Invalid CSRF token'); }
